@@ -1,0 +1,331 @@
+<?xml version="1.0" ?>
+<!--
+  Gazebo Harmonic world for multi-drone search simulation.
+  Contains:
+  - Ground plane with terrain
+  - 3 colored zone markers (A=red, B=green, C=blue)
+  - Target objects (tank, vehicle) placed in zones
+  - Lighting and atmosphere
+-->
+<sdf version="1.9">
+  <world name="multi_drone_search">
+
+    <!-- Physics -->
+    <physics type="ode">
+      <max_step_size>0.004</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+      <real_time_update_rate>250</real_time_update_rate>
+    </physics>
+
+    <!-- Plugins -->
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+    <plugin filename="gz-sim-magnetometer-system" name="gz::sim::systems::Magnetometer"/>
+    <plugin filename="gz-sim-air-pressure-system" name="gz::sim::systems::AirPressure"/>
+
+    <!-- Atmosphere -->
+    <atmosphere type="adiabatic"/>
+
+    <!-- Spherical coordinates (Zurich area - matches PX4 default) -->
+    <spherical_coordinates>
+      <surface_model>EARTH_WGS84</surface_model>
+      <world_frame_orientation>ENU</world_frame_orientation>
+      <latitude_deg>47.3977</latitude_deg>
+      <longitude_deg>8.5456</longitude_deg>
+      <elevation>488.0</elevation>
+    </spherical_coordinates>
+
+    <!-- Sun -->
+    <light type="directional" name="sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 100 0 0 0</pose>
+      <diffuse>0.8 0.8 0.8 1</diffuse>
+      <specular>0.2 0.2 0.2 1</specular>
+      <direction>-0.5 0.1 -0.9</direction>
+    </light>
+
+    <!-- Ground Plane -->
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>2000 2000</size>
+            </plane>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>2000 2000</size>
+            </plane>
+          </geometry>
+          <material>
+            <ambient>0.3 0.4 0.2 1</ambient>
+            <diffuse>0.3 0.4 0.2 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Zone A Marker (Northern - Red) -->
+    <model name="zone_a_marker">
+      <static>true</static>
+      <pose>0 100 0.01 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry>
+            <cylinder>
+              <radius>50</radius>
+              <length>0.02</length>
+            </cylinder>
+          </geometry>
+          <material>
+            <ambient>0.8 0.2 0.2 0.3</ambient>
+            <diffuse>0.8 0.2 0.2 0.3</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Zone B Marker (Central - Green) -->
+    <model name="zone_b_marker">
+      <static>true</static>
+      <pose>0 0 0.01 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry>
+            <cylinder>
+              <radius>50</radius>
+              <length>0.02</length>
+            </cylinder>
+          </geometry>
+          <material>
+            <ambient>0.2 0.8 0.2 0.3</ambient>
+            <diffuse>0.2 0.8 0.2 0.3</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Zone C Marker (Southern - Blue) -->
+    <model name="zone_c_marker">
+      <static>true</static>
+      <pose>0 -100 0.01 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry>
+            <cylinder>
+              <radius>50</radius>
+              <length>0.02</length>
+            </cylinder>
+          </geometry>
+          <material>
+            <ambient>0.2 0.2 0.8 0.3</ambient>
+            <diffuse>0.2 0.2 0.8 0.3</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Target: Tank in Zone A (approximated as a box) -->
+    <model name="tank_zone_a">
+      <static>true</static>
+      <pose>20 110 0 0 0 0.3</pose>
+      <link name="body">
+        <!-- Hull -->
+        <visual name="hull">
+          <pose>0 0 0.5 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>6 3 1.5</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.3 0.35 0.2 1</ambient>
+            <diffuse>0.3 0.35 0.2 1</diffuse>
+          </material>
+        </visual>
+        <collision name="hull_col">
+          <pose>0 0 0.5 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>6 3 1.5</size>
+            </box>
+          </geometry>
+        </collision>
+        <!-- Turret -->
+        <visual name="turret">
+          <pose>0 0 1.5 0 0 0</pose>
+          <geometry>
+            <cylinder>
+              <radius>1.2</radius>
+              <length>0.8</length>
+            </cylinder>
+          </geometry>
+          <material>
+            <ambient>0.25 0.3 0.18 1</ambient>
+            <diffuse>0.25 0.3 0.18 1</diffuse>
+          </material>
+        </visual>
+        <!-- Gun barrel -->
+        <visual name="barrel">
+          <pose>2.5 0 1.6 0 1.5 0</pose>
+          <geometry>
+            <cylinder>
+              <radius>0.1</radius>
+              <length>3</length>
+            </cylinder>
+          </geometry>
+          <material>
+            <ambient>0.2 0.2 0.2 1</ambient>
+            <diffuse>0.2 0.2 0.2 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Target: Vehicle in Zone B -->
+    <model name="vehicle_zone_b">
+      <static>true</static>
+      <pose>-15 -10 0 0 0 0.8</pose>
+      <link name="body">
+        <visual name="body_vis">
+          <pose>0 0 0.6 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>4.5 2 1.2</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.4 0.4 0.35 1</ambient>
+            <diffuse>0.4 0.4 0.35 1</diffuse>
+          </material>
+        </visual>
+        <collision name="body_col">
+          <pose>0 0 0.6 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>4.5 2 1.2</size>
+            </box>
+          </geometry>
+        </collision>
+        <!-- Cabin -->
+        <visual name="cabin">
+          <pose>-0.5 0 1.4 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>2.5 1.8 0.8</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.35 0.35 0.3 1</ambient>
+            <diffuse>0.35 0.35 0.3 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Target: Second vehicle in Zone C -->
+    <model name="vehicle_zone_c">
+      <static>true</static>
+      <pose>30 -120 0 0 0 -0.5</pose>
+      <link name="body">
+        <visual name="body_vis">
+          <pose>0 0 0.5 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>4 1.8 1</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.5 0.2 0.2 1</ambient>
+            <diffuse>0.5 0.2 0.2 1</diffuse>
+          </material>
+        </visual>
+        <collision name="body_col">
+          <pose>0 0 0.5 0 0 0</pose>
+          <geometry>
+            <box>
+              <size>4 1.8 1</size>
+            </box>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+
+    <!-- Some trees for terrain variation -->
+    <model name="tree_1">
+      <static>true</static>
+      <pose>10 -90 0 0 0 0</pose>
+      <link name="link">
+        <visual name="trunk">
+          <pose>0 0 2 0 0 0</pose>
+          <geometry>
+            <cylinder>
+              <radius>0.3</radius>
+              <length>4</length>
+            </cylinder>
+          </geometry>
+          <material>
+            <ambient>0.4 0.25 0.1 1</ambient>
+            <diffuse>0.4 0.25 0.1 1</diffuse>
+          </material>
+        </visual>
+        <visual name="canopy">
+          <pose>0 0 5 0 0 0</pose>
+          <geometry>
+            <sphere>
+              <radius>2.5</radius>
+            </sphere>
+          </geometry>
+          <material>
+            <ambient>0.15 0.4 0.1 1</ambient>
+            <diffuse>0.15 0.4 0.1 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="tree_2">
+      <static>true</static>
+      <pose>-20 -105 0 0 0 0</pose>
+      <link name="link">
+        <visual name="trunk">
+          <pose>0 0 2.5 0 0 0</pose>
+          <geometry>
+            <cylinder>
+              <radius>0.35</radius>
+              <length>5</length>
+            </cylinder>
+          </geometry>
+          <material>
+            <ambient>0.4 0.25 0.1 1</ambient>
+            <diffuse>0.4 0.25 0.1 1</diffuse>
+          </material>
+        </visual>
+        <visual name="canopy">
+          <pose>0 0 6 0 0 0</pose>
+          <geometry>
+            <sphere>
+              <radius>3</radius>
+            </sphere>
+          </geometry>
+          <material>
+            <ambient>0.12 0.35 0.08 1</ambient>
+            <diffuse>0.12 0.35 0.08 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+  </world>
+</sdf>

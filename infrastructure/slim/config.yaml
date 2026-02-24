@@ -1,0 +1,40 @@
+# SLIM Gateway Configuration
+# Security Phases:
+#   Phase 1 (Current): insecure: true (development)
+#   Phase 2: TLS + Basic Auth
+#   Phase 3: TLS + JWT
+#   Phase 4: mTLS + SPIRE
+
+tracing:
+  log_level: info
+  display_thread_names: true
+  display_thread_ids: true
+
+runtime:
+  n_cores: 0
+  thread_name: "slim-data-plane"
+  drain_timeout: 10s
+
+services:
+  slim/0:
+    dataplane:
+      servers:
+        - endpoint: "0.0.0.0:46357"
+
+          tls:
+            insecure: true
+
+          keepalive:
+            max_connection_idle: 7200s
+            max_connection_age: 14400s
+            time: 60s
+            timeout: 20s
+
+      clients: []
+
+    controller:
+      servers:
+        - endpoint: "0.0.0.0:46358"
+
+          tls:
+            insecure: true

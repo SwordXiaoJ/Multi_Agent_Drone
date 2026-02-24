@@ -1,0 +1,51 @@
+[project]
+name = "agntcy-drone-search"
+version = "1.0.0"
+description = "Multi-drone aerial search system using Gazebo + PX4 with AGNTCY agent network"
+authors = [
+    {name = "AGNTCY Contributors", email = "noreply@agntcy.io"}
+]
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.109.0",
+    "uvicorn[standard]>=0.27.0",
+    "aiohttp>=3.9.1",
+    "pydantic>=2.5.3",
+    "nats-py>=2.6.0",
+    "numpy>=1.26.3",
+    "opentelemetry-api>=1.22.0",
+    "opentelemetry-sdk>=1.22.0",
+    "python-multipart>=0.0.6",
+    "python-dotenv>=1.0.0",
+    "mavsdk>=2.0.0",
+    "ultralytics>=8.0.0",
+    "opencv-python>=4.8.0",
+    "Pillow>=10.2.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.4.0",
+    "pytest-asyncio>=0.21.0",
+    "httpx>=0.25.0",
+]
+llm = [
+    "langgraph>=0.2.45",
+    "langchain>=0.3.7",
+    "langchain-openai>=0.2.8",
+    "litellm>=1.55.0",
+]
+agntcy = [
+    "a2a-sdk==0.3.2",
+    "agntcy-app-sdk==0.4.6",
+    "ioa-observe-sdk>=1.0.0",
+]
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = "test_*.py"
+asyncio_mode = "auto"

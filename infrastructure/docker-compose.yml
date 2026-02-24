@@ -1,0 +1,59 @@
+version: '3.8'
+
+services:
+  # SLIM Gateway (default A2A transport)
+  slim:
+    image: ghcr.io/agntcy/slim:0.6.1
+    container_name: drone-search-slim
+    ports:
+      - "46357:46357"  # Dataplane
+      - "46358:46358"  # Controller
+    volumes:
+      - ./slim/config.yaml:/config.yaml
+    command: ["/slim", "--config", "/config.yaml"]
+    restart: unless-stopped
+
+  # NATS Message Broker (alternative A2A transport)
+  nats:
+    image: nats:latest
+    container_name: drone-search-nats
+    ports:
+      - "4222:4222"    # Client connections
+      - "8222:8222"    # HTTP monitoring
+    command: ["--jetstream", "--http_port", "8222"]
+    restart: unless-stopped
+    profiles:
+      - nats
+
+  # OpenTelemetry Collector (optional observability)
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:latest
+    ports:
+      - "4317:4317"    # gRPC receiver
+      - "4318:4318"    # HTTP receiver
+    volumes:
+      - ./otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml
+    restart: unless-stopped
+    profiles:
+      - observability
+
+  # ClickHouse (optional trace storage)
+  clickhouse:
+    image: clickhouse/clickhouse-server:latest
+    ports:
+      - "9000:9000"
+      - "8123:8123"
+    restart: unless-stopped
+    profiles:
+      - observability
+
+  # Grafana (optional dashboards)
+  grafana:
+    image: grafana/grafana:latest
+    ports:
+      - "3001:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    restart: unless-stopped
+    profiles:
+      - observability
