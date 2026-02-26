@@ -17,7 +17,7 @@ PLANNER_URL = os.getenv("PLANNER_URL", "http://localhost:8083")
 class SearchRequestAPI(BaseModel):
     prompt: str = Field(..., description="Natural language search command")
     min_confidence: float = Field(0.5, ge=0, le=1)
-    timeout_ms: int = Field(60000, ge=1000)
+    timeout_ms: int = Field(1800000, ge=1000)  # 30 min default for real flight missions
 
 
 @router.post("/v1/search")

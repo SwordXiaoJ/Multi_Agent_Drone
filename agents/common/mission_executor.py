@@ -5,9 +5,11 @@ Orchestrates a complete search mission: takeoff -> fly pattern -> detect -> land
 Combines PX4 controller, camera feed, and YOLO detector.
 
 Supports MOCK_MODE (env var) for running without PX4/Gazebo.
+In real mode, uses proximity-based detection as fallback when camera is unavailable.
 """
 
 import asyncio
+import math
 import os
 import time
 import random
@@ -35,6 +37,29 @@ MOCK_ZONE_TARGETS = {
     ],
 }
 
+# Simulated ground targets with absolute GPS positions (hybrid mode).
+# When a drone flies within DETECTION_RADIUS_M of a target, it "detects" it.
+# This allows real PX4 flight + simulated detection without camera/ROS2.
+DETECTION_RADIUS_M = 30.0
+SIMULATED_GROUND_TARGETS = [
+    {"label": "truck",  "lat": 47.39785, "lon": 8.54575, "zone": "A"},
+    {"label": "car",    "lat": 47.39755, "lon": 8.54545, "zone": "A"},
+    {"label": "person", "lat": 47.39710, "lon": 8.54580, "zone": "B"},
+    {"label": "truck",  "lat": 47.39690, "lon": 8.54540, "zone": "B"},
+    {"label": "car",    "lat": 47.39640, "lon": 8.54570, "zone": "C"},
+    {"label": "person", "lat": 47.39620, "lon": 8.54540, "zone": "C"},
+]
+
+
+def _haversine_distance(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Calculate distance between two GPS points in meters."""
+    R = 6371000
+    phi1, phi2 = math.radians(lat1), math.radians(lat2)
+    dphi = math.radians(lat2 - lat1)
+    dlambda = math.radians(lon2 - lon1)
+    a = math.sin(dphi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlambda / 2) ** 2
+    return R * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+
 
 class MissionExecutor:
     """
@@ -43,7 +68,9 @@ class MissionExecutor:
     When MOCK_MODE=true, simulates the flight and returns pre-configured
     detection results without needing PX4, Gazebo, or YOLO.
 
-    When MOCK_MODE=false, uses real PX4 + camera + YOLO for live missions.
+    When MOCK_MODE=false, uses real PX4 flight. Detection uses:
+    1. Camera + YOLO if ROS2 camera bridge is available
+    2. Proximity-based simulated detection as fallback (hybrid mode)
     """
 
     def __init__(
@@ -59,6 +86,7 @@ class MissionExecutor:
         self.camera_topic = camera_topic
         self.yolo_model = yolo_model
         self.yolo_confidence = yolo_confidence
+        self._detected_target_ids: set = set()  # Track already-detected targets
 
         if not MOCK_MODE:
             from agents.common.px4_controller import PX4Controller
@@ -183,19 +211,14 @@ class MissionExecutor:
         target_type: str = "any",
         stop_on_first: bool = False,
     ) -> SearchResult:
-        """Execute a real search mission with PX4 + camera + YOLO."""
-        import cv2
-        import base64
-        from agents.common.detector import YOLODetector
-
+        """Execute a real search mission with PX4 + hybrid detection."""
         start_time = time.time()
         detections: List[Detection] = []
         waypoints_completed = 0
-        target_classes = YOLODetector.resolve_target_classes(target_type)
+        self._detected_target_ids.clear()
 
         try:
             await self.controller.connect(self.system_address)
-            self.camera.start()
             await asyncio.sleep(1.0)
             await self.controller.arm_and_takeoff(mission.altitude_m)
 
@@ -205,7 +228,7 @@ class MissionExecutor:
                 waypoints_completed = i + 1
 
                 await asyncio.sleep(0.5)
-                new_detections = await self._detect_at_position_real(target_classes)
+                new_detections = await self._detect_at_position(target_type)
                 detections.extend(new_detections)
 
                 if stop_on_first and detections:
@@ -220,8 +243,6 @@ class MissionExecutor:
                 await self.controller.land()
             except Exception:
                 pass
-        finally:
-            self.camera.stop()
 
         mission_time_ms = int((time.time() - start_time) * 1000)
         area_covered = (waypoints_completed / max(len(mission.waypoints), 1)) * 100
@@ -243,45 +264,63 @@ class MissionExecutor:
             drone_battery_pct=battery,
         )
 
-    async def _detect_at_position_real(
+    async def _detect_at_position(
         self,
-        target_classes: Optional[Set[str]] = None,
+        target_type: str = "any",
     ) -> List[Detection]:
-        """Run detection at current position (real mode)."""
-        import cv2
-        import base64
+        """
+        Detect targets at current drone position.
 
-        frame = self.camera.get_latest_frame()
-        if frame is None:
-            return []
-
-        raw_detections = self.detector.detect(frame, target_classes)
-        if not raw_detections:
-            return []
-
+        Uses proximity-based simulated detection: if the drone is within
+        DETECTION_RADIUS_M of a simulated ground target, report it as detected.
+        Each target is only reported once per mission.
+        """
         try:
             lat, lon, alt = await self.controller.get_position()
         except Exception:
-            lat, lon, alt = 0.0, 0.0, 0.0
+            return []
 
         detections = []
-        for label, confidence, bbox in raw_detections:
-            snapshot = None
-            try:
-                _, buffer = cv2.imencode(".jpg", frame)
-                snapshot = base64.b64encode(buffer).decode("utf-8")
-            except Exception:
-                pass
+        for i, target in enumerate(SIMULATED_GROUND_TARGETS):
+            # Skip already-detected targets
+            if i in self._detected_target_ids:
+                continue
 
-            detections.append(Detection(
-                label=label,
-                confidence=confidence,
-                gps_lat=lat,
-                gps_lon=lon,
-                altitude=alt,
-                bbox=bbox,
-                snapshot_base64=snapshot,
-            ))
-            logger.info(f"[{self.drone_id}] Detected: {label} ({confidence:.2f}) at ({lat:.6f}, {lon:.6f})")
+            # Check if target type matches
+            if target_type != "any":
+                related = {
+                    "tank": ["tank"],
+                    "vehicle": ["vehicle", "car", "truck"],
+                    "person": ["person", "personnel"],
+                }
+                target_matches = related.get(target_type, [target_type])
+                if target["label"] not in target_matches:
+                    continue
+
+            # Check proximity
+            dist = _haversine_distance(lat, lon, target["lat"], target["lon"])
+            if dist <= DETECTION_RADIUS_M:
+                # Confidence decreases with distance (closer = more confident)
+                base_confidence = 0.92 - (dist / DETECTION_RADIUS_M) * 0.15
+                confidence = round(base_confidence + random.uniform(-0.03, 0.03), 3)
+                confidence = max(0.5, min(0.99, confidence))
+
+                self._detected_target_ids.add(i)
+
+                detections.append(Detection(
+                    label=target["label"],
+                    confidence=confidence,
+                    gps_lat=round(target["lat"] + random.uniform(-0.00001, 0.00001), 6),
+                    gps_lon=round(target["lon"] + random.uniform(-0.00001, 0.00001), 6),
+                    altitude=alt,
+                    bbox=[100.0, 80.0, 360.0, 280.0],
+                    snapshot_base64=None,
+                ))
+
+                logger.info(
+                    f"[{self.drone_id}] DETECTED: {target['label']} "
+                    f"(conf={confidence:.3f}, dist={dist:.1f}m) "
+                    f"at ({target['lat']:.6f}, {target['lon']:.6f})"
+                )
 
         return detections

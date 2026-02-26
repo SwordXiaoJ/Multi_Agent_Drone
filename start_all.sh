@@ -18,7 +18,12 @@ if [ -f ".venv/bin/activate" ]; then
     source .venv/bin/activate
 fi
 
+# Export all .env variables so child processes (Python) inherit them
+# This is critical: mission_executor.py reads MOCK_MODE at import time,
+# before Python's load_dotenv() runs.
+set -a
 source .env 2>/dev/null || true
+set +a
 
 # Determine transport mode
 SLIM_MODE="false"
