@@ -37,16 +37,6 @@ from services.planner.tools import send_message_to_agent, broadcast_message_to_a
 from config.llm_config import create_llm, LLM_MODEL
 from config.drone_config import ZONES, get_drone_for_zone
 
-try:
-    from ioa_observe.sdk.decorators import workflow, graph
-    _observe_available = True
-except ImportError:
-    def workflow(*args, **kwargs):
-        return args[0] if args and callable(args[0]) else lambda f: f
-    def graph(*args, **kwargs):
-        return args[0] if args and callable(args[0]) else lambda f: f
-    _observe_available = False
-
 logger = logging.getLogger(__name__)
 
 MAX_REPLANS = 3
@@ -113,7 +103,6 @@ class LangGraphPlannerAgent:
         self.graph = self._build_graph()
         logger.info("LangGraph Planner initialized for drone search")
 
-    @graph(name="planner_graph", description="Drone search planning workflow")
     def _build_graph(self) -> StateGraph:
         workflow = StateGraph(PlannerState)
 
@@ -428,7 +417,6 @@ REJECT: "what's the weather?", "tell me a joke" """)
 
     # ========== Public API ==========
 
-    @workflow(name="plan_and_execute", description="Plan and execute drone search mission")
     async def plan_and_execute(self, request: SearchRequest) -> Dict[str, Any]:
         initial_state: PlannerState = {
             "request": request,

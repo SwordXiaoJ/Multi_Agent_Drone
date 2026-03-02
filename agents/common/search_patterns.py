@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 def generate_lawnmower(
     zone: Zone,
-    spacing_m: float = 30.0,
+    spacing_m: float = 25.0,
     altitude_m: float = 20.0
 ) -> List[Tuple[float, float, float]]:
     """
@@ -60,7 +60,7 @@ def generate_lawnmower(
 
 def generate_spiral(
     zone: Zone,
-    spacing_m: float = 30.0,
+    spacing_m: float = 25.0,
     altitude_m: float = 20.0
 ) -> List[Tuple[float, float, float]]:
     """
@@ -96,7 +96,7 @@ def generate_spiral(
 
 def generate_expanding_square(
     zone: Zone,
-    spacing_m: float = 30.0,
+    spacing_m: float = 25.0,
     altitude_m: float = 20.0
 ) -> List[Tuple[float, float, float]]:
     """
@@ -151,7 +151,7 @@ PATTERN_GENERATORS = {
 def generate_search_pattern(
     pattern_name: str,
     zone: Zone,
-    spacing_m: float = 30.0,
+    spacing_m: float = 25.0,
     altitude_m: float = 20.0
 ) -> List[Tuple[float, float, float]]:
     """Generate waypoints for a named search pattern."""

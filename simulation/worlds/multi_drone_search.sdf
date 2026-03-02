@@ -27,6 +27,7 @@
     <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
     <plugin filename="gz-sim-magnetometer-system" name="gz::sim::systems::Magnetometer"/>
     <plugin filename="gz-sim-air-pressure-system" name="gz::sim::systems::AirPressure"/>
+    <plugin filename="gz-sim-navsat-system" name="gz::sim::systems::NavSat"/>
 
     <!-- Atmosphere -->
     <atmosphere type="adiabatic"/>
@@ -136,196 +137,70 @@
       </link>
     </model>
 
-    <!-- Target: Tank in Zone A (approximated as a box) -->
-    <model name="tank_zone_a">
-      <static>true</static>
-      <pose>20 110 0 0 0 0.3</pose>
-      <link name="body">
-        <!-- Hull -->
-        <visual name="hull">
-          <pose>0 0 0.5 0 0 0</pose>
-          <geometry>
-            <box>
-              <size>6 3 1.5</size>
-            </box>
-          </geometry>
-          <material>
-            <ambient>0.3 0.35 0.2 1</ambient>
-            <diffuse>0.3 0.35 0.2 1</diffuse>
-          </material>
-        </visual>
-        <collision name="hull_col">
-          <pose>0 0 0.5 0 0 0</pose>
-          <geometry>
-            <box>
-              <size>6 3 1.5</size>
-            </box>
-          </geometry>
-        </collision>
-        <!-- Turret -->
-        <visual name="turret">
-          <pose>0 0 1.5 0 0 0</pose>
-          <geometry>
-            <cylinder>
-              <radius>1.2</radius>
-              <length>0.8</length>
-            </cylinder>
-          </geometry>
-          <material>
-            <ambient>0.25 0.3 0.18 1</ambient>
-            <diffuse>0.25 0.3 0.18 1</diffuse>
-          </material>
-        </visual>
-        <!-- Gun barrel -->
-        <visual name="barrel">
-          <pose>2.5 0 1.6 0 1.5 0</pose>
-          <geometry>
-            <cylinder>
-              <radius>0.1</radius>
-              <length>3</length>
-            </cylinder>
-          </geometry>
-          <material>
-            <ambient>0.2 0.2 0.2 1</ambient>
-            <diffuse>0.2 0.2 0.2 1</diffuse>
-          </material>
-        </visual>
-      </link>
-    </model>
+    <!-- ========== Realistic targets (Gazebo Fuel models) ========== -->
 
-    <!-- Target: Vehicle in Zone B -->
-    <model name="vehicle_zone_b">
+    <!-- Zone A: SUV (Hummer-style) -->
+    <include>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/SUV</uri>
+      <name>suv_zone_a</name>
       <static>true</static>
-      <pose>-15 -10 0 0 0 0.8</pose>
-      <link name="body">
-        <visual name="body_vis">
-          <pose>0 0 0.6 0 0 0</pose>
-          <geometry>
-            <box>
-              <size>4.5 2 1.2</size>
-            </box>
-          </geometry>
-          <material>
-            <ambient>0.4 0.4 0.35 1</ambient>
-            <diffuse>0.4 0.4 0.35 1</diffuse>
-          </material>
-        </visual>
-        <collision name="body_col">
-          <pose>0 0 0.6 0 0 0</pose>
-          <geometry>
-            <box>
-              <size>4.5 2 1.2</size>
-            </box>
-          </geometry>
-        </collision>
-        <!-- Cabin -->
-        <visual name="cabin">
-          <pose>-0.5 0 1.4 0 0 0</pose>
-          <geometry>
-            <box>
-              <size>2.5 1.8 0.8</size>
-            </box>
-          </geometry>
-          <material>
-            <ambient>0.35 0.35 0.3 1</ambient>
-            <diffuse>0.35 0.35 0.3 1</diffuse>
-          </material>
-        </visual>
-      </link>
-    </model>
+      <pose>10 85 0 0 0 0.3</pose>
+    </include>
 
-    <!-- Target: Second vehicle in Zone C -->
-    <model name="vehicle_zone_c">
+    <!-- Zone A: Standing person -->
+    <include>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Standing person</uri>
+      <name>person_zone_a</name>
       <static>true</static>
-      <pose>30 -120 0 0 0 -0.5</pose>
-      <link name="body">
-        <visual name="body_vis">
-          <pose>0 0 0.5 0 0 0</pose>
-          <geometry>
-            <box>
-              <size>4 1.8 1</size>
-            </box>
-          </geometry>
-          <material>
-            <ambient>0.5 0.2 0.2 1</ambient>
-            <diffuse>0.5 0.2 0.2 1</diffuse>
-          </material>
-        </visual>
-        <collision name="body_col">
-          <pose>0 0 0.5 0 0 0</pose>
-          <geometry>
-            <box>
-              <size>4 1.8 1</size>
-            </box>
-          </geometry>
-        </collision>
-      </link>
-    </model>
+      <pose>-15 110 0 0 0 1.0</pose>
+    </include>
 
-    <!-- Some trees for terrain variation -->
-    <model name="tree_1">
+    <!-- Zone B: Pickup truck -->
+    <include>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Pickup</uri>
+      <name>pickup_zone_b</name>
       <static>true</static>
-      <pose>10 -90 0 0 0 0</pose>
-      <link name="link">
-        <visual name="trunk">
-          <pose>0 0 2 0 0 0</pose>
-          <geometry>
-            <cylinder>
-              <radius>0.3</radius>
-              <length>4</length>
-            </cylinder>
-          </geometry>
-          <material>
-            <ambient>0.4 0.25 0.1 1</ambient>
-            <diffuse>0.4 0.25 0.1 1</diffuse>
-          </material>
-        </visual>
-        <visual name="canopy">
-          <pose>0 0 5 0 0 0</pose>
-          <geometry>
-            <sphere>
-              <radius>2.5</radius>
-            </sphere>
-          </geometry>
-          <material>
-            <ambient>0.15 0.4 0.1 1</ambient>
-            <diffuse>0.15 0.4 0.1 1</diffuse>
-          </material>
-        </visual>
-      </link>
-    </model>
+      <pose>5 -10 0 0 0 0.8</pose>
+    </include>
 
-    <model name="tree_2">
+    <!-- Zone B: Walking person -->
+    <include>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Walking person</uri>
+      <name>person_zone_b</name>
       <static>true</static>
-      <pose>-20 -105 0 0 0 0</pose>
-      <link name="link">
-        <visual name="trunk">
-          <pose>0 0 2.5 0 0 0</pose>
-          <geometry>
-            <cylinder>
-              <radius>0.35</radius>
-              <length>5</length>
-            </cylinder>
-          </geometry>
-          <material>
-            <ambient>0.4 0.25 0.1 1</ambient>
-            <diffuse>0.4 0.25 0.1 1</diffuse>
-          </material>
-        </visual>
-        <visual name="canopy">
-          <pose>0 0 6 0 0 0</pose>
-          <geometry>
-            <sphere>
-              <radius>3</radius>
-            </sphere>
-          </geometry>
-          <material>
-            <ambient>0.12 0.35 0.08 1</ambient>
-            <diffuse>0.12 0.35 0.08 1</diffuse>
-          </material>
-        </visual>
-      </link>
-    </model>
+      <pose>-10 15 0 0 0 0.5</pose>
+    </include>
+
+    <!-- Zone C: Red hatchback car -->
+    <include>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Hatchback red</uri>
+      <name>hatchback_zone_c</name>
+      <static>true</static>
+      <pose>20 -90 0 0 0 -0.5</pose>
+    </include>
+
+    <!-- Zone C: Casual female -->
+    <include>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Casual female</uri>
+      <name>person_zone_c</name>
+      <static>true</static>
+      <pose>-5 -110 0 0 0 0.5</pose>
+    </include>
+
+    <!-- Trees (realistic) -->
+    <include>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Oak tree</uri>
+      <name>tree_1</name>
+      <static>true</static>
+      <pose>30 70 0 0 0 0</pose>
+    </include>
+
+    <include>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Pine Tree</uri>
+      <name>tree_2</name>
+      <static>true</static>
+      <pose>-25 -30 0 0 0 0</pose>
+    </include>
 
   </world>
 </sdf>

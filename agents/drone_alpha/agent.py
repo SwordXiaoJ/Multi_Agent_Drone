@@ -21,16 +21,6 @@ from shared.schemas.zone import Zone
 from agents.common.search_patterns import generate_search_pattern
 from agents.common.mission_executor import MissionExecutor
 
-try:
-    from ioa_observe.sdk.decorators import agent as observe_agent, graph as observe_graph
-    _observe_available = True
-except ImportError:
-    def observe_agent(*args, **kwargs):
-        return args[0] if args and callable(args[0]) else lambda f: f
-    def observe_graph(*args, **kwargs):
-        return args[0] if args and callable(args[0]) else lambda f: f
-    _observe_available = False
-
 logger = logging.getLogger(__name__)
 
 
@@ -76,7 +66,6 @@ class DroneSearchAgent:
         self.graph = self._build_graph()
         logger.info(f"DroneSearchAgent initialized: {agent_id}, zone={zone.name}")
 
-    @observe_graph(name="drone_search_graph", description="Drone search workflow: plan -> execute -> analyze -> finalize")
     def _build_graph(self) -> StateGraph:
         workflow = StateGraph(DroneSearchState)
 
@@ -173,7 +162,6 @@ class DroneSearchAgent:
             "messages": [AIMessage(content=f"Search finalized: {state.get('mission_status', 'unknown')}")],
         }
 
-    @observe_agent(name="drone_search", description="Drone aerial search agent", protocol="A2A")
     async def search(self, request: Dict[str, Any]) -> SearchResult:
         """Main entry point -- runs the LangGraph search workflow."""
         request_id = request.get("request_id", f"req-{datetime.utcnow().timestamp()}")

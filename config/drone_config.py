@@ -12,25 +12,25 @@ from shared.schemas.zone import Zone
 ZONES = {
     "A": Zone(
         name="A",
-        center_lat=47.3977,
+        center_lat=47.39860,
         center_lon=8.5456,
-        radius_m=20.0,
+        radius_m=40.0,
         assigned_drone="drone-alpha-search-001",
         description="Northern sector - open terrain"
     ),
     "B": Zone(
         name="B",
-        center_lat=47.3970,
+        center_lat=47.39770,
         center_lon=8.5456,
-        radius_m=20.0,
+        radius_m=40.0,
         assigned_drone="drone-bravo-search-001",
         description="Central sector - mixed terrain"
     ),
     "C": Zone(
         name="C",
-        center_lat=47.3963,
+        center_lat=47.39680,
         center_lon=8.5456,
-        radius_m=20.0,
+        radius_m=40.0,
         assigned_drone="drone-charlie-search-001",
         description="Southern sector - forested area"
     ),

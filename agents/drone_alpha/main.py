@@ -39,16 +39,6 @@ security_config = None
 if SECURITY_CONFIG_AVAILABLE:
     security_config = get_security_config()
 
-try:
-    from ioa_observe.sdk import Observe
-    Observe.init(
-        app_name="drone-alpha",
-        api_endpoint=os.getenv("OTLP_HTTP_ENDPOINT", "http://localhost:4318"),
-    )
-    print("IOA Observe SDK initialized for Drone Alpha")
-except ImportError:
-    print("ioa-observe-sdk not installed, observability disabled")
-
 factory = AgntcyFactory("agntcy_network.drone_alpha", enable_tracing=False)
 
 

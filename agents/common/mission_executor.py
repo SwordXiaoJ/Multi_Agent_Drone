@@ -16,6 +16,8 @@ import random
 import logging
 from typing import List, Optional, Set
 
+import cv2
+
 from shared.schemas.detection import Detection
 from shared.schemas.result import SearchResult
 from shared.schemas.mission import MissionPlan
@@ -42,12 +44,12 @@ MOCK_ZONE_TARGETS = {
 # This allows real PX4 flight + simulated detection without camera/ROS2.
 DETECTION_RADIUS_M = 30.0
 SIMULATED_GROUND_TARGETS = [
-    {"label": "truck",  "lat": 47.39785, "lon": 8.54575, "zone": "A"},
-    {"label": "car",    "lat": 47.39755, "lon": 8.54545, "zone": "A"},
-    {"label": "person", "lat": 47.39710, "lon": 8.54580, "zone": "B"},
-    {"label": "truck",  "lat": 47.39690, "lon": 8.54540, "zone": "B"},
-    {"label": "car",    "lat": 47.39640, "lon": 8.54570, "zone": "C"},
-    {"label": "person", "lat": 47.39620, "lon": 8.54540, "zone": "C"},
+    {"label": "car",    "lat": 47.39846, "lon": 8.54573, "zone": "A"},  # SUV
+    {"label": "person", "lat": 47.39869, "lon": 8.54540, "zone": "A"},
+    {"label": "truck",  "lat": 47.39761, "lon": 8.54567, "zone": "B"},  # Pickup
+    {"label": "person", "lat": 47.39783, "lon": 8.54547, "zone": "B"},
+    {"label": "car",    "lat": 47.39689, "lon": 8.54587, "zone": "C"},  # Hatchback
+    {"label": "person", "lat": 47.39671, "lon": 8.54553, "zone": "C"},
 ]
 
 
@@ -87,6 +89,11 @@ class MissionExecutor:
         self.yolo_model = yolo_model
         self.yolo_confidence = yolo_confidence
         self._detected_target_ids: set = set()  # Track already-detected targets
+        self._frame_counter = 0
+        self._save_dir = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+            "captured_frames",
+        )
 
         if not MOCK_MODE:
             from agents.common.px4_controller import PX4Controller
@@ -211,24 +218,42 @@ class MissionExecutor:
         target_type: str = "any",
         stop_on_first: bool = False,
     ) -> SearchResult:
-        """Execute a real search mission with PX4 + hybrid detection."""
+        """Execute a real search mission with PX4 + camera/YOLO detection."""
         start_time = time.time()
         detections: List[Detection] = []
         waypoints_completed = 0
         self._detected_target_ids.clear()
 
+        # Resolve YOLO target classes
+        from agents.common.detector import YOLODetector
+        target_classes = YOLODetector.resolve_target_classes(target_type)
+
         try:
+            # Start camera feed
+            self.camera.start()
+            await asyncio.sleep(1.0)  # Let camera warm up
+
             await self.controller.connect(self.system_address)
             await asyncio.sleep(1.0)
             await self.controller.arm_and_takeoff(mission.altitude_m)
 
             for i, (lat, lon, alt) in enumerate(mission.waypoints):
                 logger.info(f"[{self.drone_id}] Waypoint {i+1}/{len(mission.waypoints)}")
-                await self.controller.goto_position(lat, lon, alt, mission.speed_m_s)
+
+                # Detect continuously during flight to the waypoint
+                async def _inflight_detect(cur_lat, cur_lon, cur_alt):
+                    new_dets = await self._detect_at_position(target_type, target_classes)
+                    detections.extend(new_dets)
+
+                await self.controller.goto_position(
+                    lat, lon, alt, mission.speed_m_s,
+                    on_progress=_inflight_detect,
+                )
                 waypoints_completed = i + 1
 
+                # Also detect once upon arrival at the waypoint
                 await asyncio.sleep(0.5)
-                new_detections = await self._detect_at_position(target_type)
+                new_detections = await self._detect_at_position(target_type, target_classes)
                 detections.extend(new_detections)
 
                 if stop_on_first and detections:
@@ -243,6 +268,8 @@ class MissionExecutor:
                 await self.controller.land()
             except Exception:
                 pass
+        finally:
+            self.camera.stop()
 
         mission_time_ms = int((time.time() - start_time) * 1000)
         area_covered = (waypoints_completed / max(len(mission.waypoints), 1)) * 100
@@ -267,13 +294,13 @@ class MissionExecutor:
     async def _detect_at_position(
         self,
         target_type: str = "any",
+        target_classes: Optional[Set[str]] = None,
     ) -> List[Detection]:
         """
         Detect targets at current drone position.
 
-        Uses proximity-based simulated detection: if the drone is within
-        DETECTION_RADIUS_M of a simulated ground target, report it as detected.
-        Each target is only reported once per mission.
+        Uses camera + YOLO as primary detection method.
+        Falls back to proximity-based detection if no camera frame available.
         """
         try:
             lat, lon, alt = await self.controller.get_position()
@@ -281,12 +308,40 @@ class MissionExecutor:
             return []
 
         detections = []
+
+        # --- Primary: Camera + YOLO detection ---
+        frame = self.camera.get_latest_frame() if self.camera.has_frame else None
+        if frame is not None:
+            # Save frame for inspection
+            self._frame_counter += 1
+            os.makedirs(self._save_dir, exist_ok=True)
+            drone_short = self.drone_id.split("-")[1] if "-" in self.drone_id else self.drone_id
+            save_path = os.path.join(self._save_dir, f"{drone_short}_{self._frame_counter:04d}.jpg")
+            cv2.imwrite(save_path, frame)
+
+            yolo_results = self.detector.detect(frame, target_classes)
+            for label, confidence, bbox in yolo_results:
+                detections.append(Detection(
+                    label=label,
+                    confidence=round(confidence, 3),
+                    gps_lat=round(lat, 6),
+                    gps_lon=round(lon, 6),
+                    altitude=alt,
+                    bbox=bbox,
+                    snapshot_base64=None,
+                ))
+                logger.info(
+                    f"[{self.drone_id}] YOLO DETECTION: {label} "
+                    f"(conf={confidence:.3f}) at ({lat:.6f}, {lon:.6f})"
+                )
+            if yolo_results:
+                return detections
+
+        # --- Fallback: Proximity-based detection ---
         for i, target in enumerate(SIMULATED_GROUND_TARGETS):
-            # Skip already-detected targets
             if i in self._detected_target_ids:
                 continue
 
-            # Check if target type matches
             if target_type != "any":
                 related = {
                     "tank": ["tank"],
@@ -297,10 +352,8 @@ class MissionExecutor:
                 if target["label"] not in target_matches:
                     continue
 
-            # Check proximity
             dist = _haversine_distance(lat, lon, target["lat"], target["lon"])
             if dist <= DETECTION_RADIUS_M:
-                # Confidence decreases with distance (closer = more confident)
                 base_confidence = 0.92 - (dist / DETECTION_RADIUS_M) * 0.15
                 confidence = round(base_confidence + random.uniform(-0.03, 0.03), 3)
                 confidence = max(0.5, min(0.99, confidence))
@@ -318,7 +371,7 @@ class MissionExecutor:
                 ))
 
                 logger.info(
-                    f"[{self.drone_id}] DETECTED: {target['label']} "
+                    f"[{self.drone_id}] PROXIMITY DETECTION: {target['label']} "
                     f"(conf={confidence:.3f}, dist={dist:.1f}m) "
                     f"at ({target['lat']:.6f}, {target['lon']:.6f})"
                 )

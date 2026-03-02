@@ -68,12 +68,32 @@ class PX4Controller:
                 logger.info(f"[{self.drone_id}] Reached altitude {position.relative_altitude_m:.1f}m")
                 break
 
-    async def goto_position(self, lat: float, lon: float, alt: float, speed_m_s: float = 5.0):
-        """Fly to a GPS position."""
-        logger.info(f"[{self.drone_id}] Going to ({lat:.6f}, {lon:.6f}, {alt:.1f}m)...")
-        await self.system.action.goto_location(lat, lon, alt, 0.0)
+    async def goto_position(self, lat: float, lon: float, alt: float,
+                            speed_m_s: float = 5.0, on_progress=None):
+        """Fly to a GPS position.
 
-        # Wait until close to target
+        Args:
+            lat, lon: Target GPS coordinates
+            alt: Target altitude AGL (relative to ground, meters)
+            speed_m_s: Flight speed (not used by goto_location, kept for API compat)
+            on_progress: Optional async callback(lat, lon, alt) called every ~1s during flight
+        """
+        # goto_location needs absolute altitude (AMSL).
+        # Get current absolute altitude and compute the offset.
+        async for position in self.system.telemetry.position():
+            abs_alt = position.absolute_altitude_m
+            rel_alt = position.relative_altitude_m
+            ground_alt = abs_alt - rel_alt
+            target_abs_alt = ground_alt + alt
+            break
+
+        logger.info(
+            f"[{self.drone_id}] Going to ({lat:.6f}, {lon:.6f}, "
+            f"{alt:.1f}m AGL / {target_abs_alt:.1f}m AMSL)..."
+        )
+        await self.system.action.goto_location(lat, lon, target_abs_alt, 0.0)
+
+        # Wait until close to target, calling on_progress during flight
         while True:
             async for position in self.system.telemetry.position():
                 dist = self._haversine_distance(
@@ -82,6 +102,12 @@ class PX4Controller:
                 if dist < 2.0:  # Within 2m
                     logger.info(f"[{self.drone_id}] Reached waypoint")
                     return
+                if on_progress:
+                    await on_progress(
+                        position.latitude_deg,
+                        position.longitude_deg,
+                        position.relative_altitude_m,
+                    )
                 break
             await asyncio.sleep(1.0)
 
