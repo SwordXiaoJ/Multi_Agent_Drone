@@ -11,14 +11,16 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-# COCO class names that map to search targets
+# VisDrone class names that map to search targets
+# VisDrone classes: pedestrian, people, bicycle, car, van, truck,
+#                   tricycle, awning-tricycle, bus, motor
 TARGET_CLASS_MAPPING = {
-    "tank": {"truck", "bus"},  # Approximate with COCO classes
-    "vehicle": {"car", "truck", "bus", "motorcycle"},
-    "person": {"person"},
-    "aircraft": {"airplane"},
-    "boat": {"boat"},
-    "any": None,  # Match all classes
+    "tank": {"truck", "bus", "van"},
+    "vehicle": {"car", "van", "truck", "bus", "motor"},
+    "person": {"pedestrian", "people"},
+    "aircraft": set(),  # Not in VisDrone
+    "boat": set(),      # Not in VisDrone
+    "any": None,        # Match all classes
 }
 
 

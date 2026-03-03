@@ -1,16 +1,16 @@
 #!/bin/bash
-# 启动 Image Relay + 5 个 Agent/Service 进程
-# 前置条件：PX4 无人机已启动 (launch_3_drones.sh)
-#           ROS2 Bridge 已启动 (simulation/launch_ros_bridge.sh)
+# Start Image Relay + 5 Agent/Service processes
+# Prerequisites: PX4 drones running (launch_3_drones.sh)
+#                ROS2 Bridge running (simulation/launch_ros_bridge.sh)
 #
-# 用法：./start_services.sh
+# Usage: ./start_services.sh
 
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR"
 
-# 清理旧日志
+# Clean old logs
 rm -f /tmp/relay.log /tmp/alpha.log /tmp/bravo.log /tmp/charlie.log /tmp/planner.log /tmp/gateway.log
 
 echo "============================================"
@@ -23,7 +23,7 @@ bash -c "source .venv_ros/bin/activate && source /opt/ros/humble/setup.bash && p
 RELAY_PID=$!
 sleep 2
 
-# 验证 relay 启动
+# Verify relay started
 if kill -0 $RELAY_PID 2>/dev/null; then
     echo "  Image Relay started (PID $RELAY_PID)"
 else
@@ -70,7 +70,7 @@ echo ""
 echo "Press Ctrl+C to stop all services."
 echo "============================================"
 
-# 保存 PID 以便 stop 脚本使用
+# Save PIDs for stop script
 echo "$RELAY_PID $ALPHA_PID $BRAVO_PID $CHARLIE_PID $PLANNER_PID $GATEWAY_PID" > /tmp/drone_services.pids
 
 trap "kill $RELAY_PID $ALPHA_PID $BRAVO_PID $CHARLIE_PID $PLANNER_PID $GATEWAY_PID 2>/dev/null; rm -f /tmp/drone_services.pids; echo 'All services stopped.'; exit" INT TERM

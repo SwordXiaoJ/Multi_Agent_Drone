@@ -1,0 +1,24 @@
+%% Agent Workflow - Simplified for PPT
+%% Use https://mermaid.live/ to generate PNG/SVG
+
+graph LR
+    subgraph Planner ["🧠 Planner Agent - 8 Nodes"]
+        P1[① Supervisor<br/>Parse Intent] --> P2[② Discover<br/>Drones] --> P3[③ Route<br/>Decision] --> P4[④ Execute<br/>Tasks]
+        P4 --> P5[⑤ Reflection<br/>Validate] --> P6[⑥ Check<br/>Status] --> P7[⑦ Finalize<br/>Response]
+        P8[⑧ Handle<br/>Error]
+        P6 -.->|Retry| P4
+        P1 -.->|Error| P8
+        P8 -.->|Response| P7
+    end
+
+    subgraph Drone ["🚁 Drone Agent - 4 Nodes"]
+        D1[① Plan<br/>Mission] --> D2[② Execute<br/>Flight] --> D3[③ Analyze<br/>Results] --> D4[④ Finalize<br/>Report]
+    end
+
+    P4 -.->|A2A Protocol| D1
+    D4 -.->|Response| P5
+
+    classDef agentClass fill:#4CAF50,stroke:#2E7D32,stroke-width:3px,color:#fff
+    classDef errorClass fill:#FF5722,stroke:#D32F2F,stroke-width:2px,color:#fff
+    class P1,P2,P3,P4,P5,P6,P7,D1,D2,D3,D4 agentClass
+    class P8 errorClass

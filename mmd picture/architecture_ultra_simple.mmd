@@ -1,0 +1,39 @@
+---
+config:
+  theme: base
+  themeVariables:
+    fontSize: 14px
+  flowchart:
+    htmlLabels: true
+    curve: basis
+---
+flowchart TB
+ subgraph Row1["API Layer"]
+        User["👤 User"]
+        Gateway["🌐 Gateway<br/>:8080"]
+        Planner["🧠 Planner<br/>:8083"]
+  end
+ subgraph Row2["Execution & Simulation"]
+        Drone["🚁 Drone ×3<br/>:9001-9003"]
+        Execution["⚙️ Execution<br/>MAVSDK+YOLO"]
+        Simulation["🎮 Simulation<br/>PX4+Gazebo"]
+  end
+    User -->|"①"| Gateway
+    Gateway -->|"②"| Planner
+    Planner -.->|"③"| Drone
+    Drone -->|"④"| Execution
+    Execution -->|"⑤"| Simulation
+    Simulation -.->|"⑥"| Execution
+    Execution -.->|"⑦"| Drone
+    Drone -.->|"⑧"| Planner
+    Planner -->|"⑨"| Gateway
+    Gateway -->|"⑩"| User
+
+     Gateway:::notAgentClass
+     Planner:::agentClass
+     Drone:::agentClass
+     Execution:::simClass
+     Simulation:::simClass
+    classDef agentClass fill:#4CAF50,stroke:#2E7D32,stroke-width:3px,color:#fff
+    classDef notAgentClass fill:#9E9E9E,stroke:#616161,stroke-width:2px,color:#fff
+    classDef simClass fill:#2196F3,stroke:#1565C0,stroke-width:2px,color:#fff

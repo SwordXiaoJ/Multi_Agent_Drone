@@ -3,6 +3,8 @@ A2A Communication Tools for Planner.
 Same pattern as existing Agentic_Network_Project.
 """
 
+import asyncio
+import json
 import os
 import logging
 from typing import Dict, Any, Optional
@@ -21,11 +23,21 @@ DEFAULT_MESSAGE_TRANSPORT = os.getenv("DEFAULT_MESSAGE_TRANSPORT", "SLIM")
 TRANSPORT_SERVER_ENDPOINT = os.getenv("TRANSPORT_SERVER_ENDPOINT", "http://localhost:46357")
 
 factory = get_factory()
-transport = factory.create_transport(
-    DEFAULT_MESSAGE_TRANSPORT,
-    endpoint=TRANSPORT_SERVER_ENDPOINT,
-    name="default/default/planner_graph"
-)
+
+# Per-agent transport cache: SLIM requires dedicated transports to avoid
+# concurrent set_route() conflicts on a shared connection.
+_agent_transports: Dict[str, Any] = {}
+
+
+def _get_agent_transport(agent_name: str):
+    """Get or create a cached SLIM transport for a specific agent."""
+    if agent_name not in _agent_transports:
+        _agent_transports[agent_name] = factory.create_transport(
+            DEFAULT_MESSAGE_TRANSPORT,
+            endpoint=TRANSPORT_SERVER_ENDPOINT,
+            name=f"default/default/planner_to_{agent_name.replace(' ', '_').replace('-', '_')}",
+        )
+    return _agent_transports[agent_name]
 
 
 class A2AAgentError(Exception):
@@ -42,15 +54,16 @@ async def send_message_to_agent(
     logger.info(f"Sending message to agent: {agent_card.name}")
 
     try:
+        agent_transport = _get_agent_transport(agent_card.name)
+
         client = await factory.create_client(
             "A2A",
             agent_topic=A2AProtocol.create_agent_topic(agent_card),
-            transport=transport,
+            transport=agent_transport,
         )
 
         message_text = prompt
         if task_payload:
-            import json
             message_text = f"{prompt}\n\nTask: {json.dumps(task_payload)}"
 
         message_metadata = {}
@@ -100,7 +113,6 @@ async def broadcast_message_to_agents(
     task_payload: Optional[Dict[str, Any]] = None,
 ) -> list[Dict[str, Any]]:
     """Send messages to multiple drone agents in parallel."""
-    import asyncio
     tasks = [send_message_to_agent(card, prompt, task_payload) for card in agent_cards]
     results = await asyncio.gather(*tasks, return_exceptions=True)
 

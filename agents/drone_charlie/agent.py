@@ -61,6 +61,7 @@ class DroneSearchAgent:
             camera_topic=px4_config["camera_topic"],
             yolo_model=os.getenv("YOLO_MODEL", "yolov8n.pt"),
             yolo_confidence=float(os.getenv("YOLO_CONFIDENCE_THRESHOLD", "0.5")),
+            grpc_port=px4_config.get("grpc_port", 50053),
         )
 
         self.graph = self._build_graph()

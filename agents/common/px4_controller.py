@@ -28,9 +28,9 @@ class PX4Controller:
         await controller.land()
     """
 
-    def __init__(self, drone_id: str):
+    def __init__(self, drone_id: str, grpc_port: int = 50051):
         self.drone_id = drone_id
-        self.system = System()
+        self.system = System(port=grpc_port)
         self._connected = False
         self._armed = False
 

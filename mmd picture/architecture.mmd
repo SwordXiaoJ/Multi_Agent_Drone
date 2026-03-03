@@ -1,0 +1,95 @@
+%% Multi-Agent Drone Search System Architecture
+%% Use https://mermaid.live/ to generate PNG/SVG
+
+graph TB
+    User[👤 User<br/>curl POST]
+
+    subgraph Gateway [Gateway - NOT an Agent]
+        GW[FastAPI :8080<br/>Simple HTTP Proxy<br/>/v1/search]
+    end
+
+    subgraph Planner [Planner Agent - LangGraph 8 Nodes]
+        P1[1. supervisor<br/>LLM parse intent]
+        P2[2. discover_drones<br/>Static discovery]
+        P3[3. route_decision<br/>Zone mapping]
+        P4[4. execute_tasks<br/>A2A dispatch]
+        P5[5. reflection<br/>Check results]
+        P6[6. check_status<br/>Retry logic]
+        P7[7. finalize<br/>Format response]
+
+        P1 --> P2 --> P3 --> P4 --> P5 --> P6 --> P7
+    end
+
+    subgraph DroneAgents [3 Drone Agents - LangGraph 4 Nodes Each]
+        subgraph Alpha [Alpha :9001<br/>Zone A]
+            A1[plan_mission]
+            A2[execute_mission]
+            A3[analyze_results]
+            A4[finalize]
+            A1 --> A2 --> A3 --> A4
+        end
+
+        subgraph Bravo [Bravo :9002<br/>Zone B]
+            B1[plan_mission]
+            B2[execute_mission]
+            B3[analyze_results]
+            B4[finalize]
+            B1 --> B2 --> B3 --> B4
+        end
+
+        subgraph Charlie [Charlie :9003<br/>Zone C]
+            C1[plan_mission]
+            C2[execute_mission]
+            C3[analyze_results]
+            C4[finalize]
+            C1 --> C2 --> C3 --> C4
+        end
+    end
+
+    subgraph Execution [Mission Execution Layer]
+        MAVSDK[MissionExecutor<br/>MAVSDK wrapper<br/>arm/takeoff/goto/land]
+        Camera[CameraFeed<br/>Python 3.12<br/>Read /tmp/*.jpg<br/>Every 50ms]
+        YOLO[Detector<br/>YOLOv8n<br/>conf ≥ 0.5]
+    end
+
+    subgraph Simulation [PX4 + Gazebo + ROS2]
+        PX4[PX4 SITL<br/>3 instances<br/>:14540/:14541/:14542]
+        Gazebo[Gazebo Harmonic<br/>multi_drone_search.sdf<br/>3x x500_depth<br/>Targets: SUV, Person, Trees]
+        Bridge[ROS2 Bridge<br/>ros_gz_bridge<br/>gz.msgs → sensor_msgs]
+        Relay[image_relay.py<br/>Python 3.10 + ROS2<br/>Subscribe ROS2 topics<br/>Write /tmp/*.jpg]
+    end
+
+    User -->|HTTP POST| GW
+    GW -->|HTTP POST| P1
+    P7 -->|HTTP Response| GW
+    GW -->|JSON| User
+
+    P4 -.->|A2A Protocol<br/>HTTP POST| A1
+    P4 -.->|A2A Protocol<br/>HTTP POST| B1
+    P4 -.->|A2A Protocol<br/>HTTP POST| C1
+
+    A2 --> MAVSDK
+    A2 --> Camera
+    B2 --> MAVSDK
+    B2 --> Camera
+    C2 --> MAVSDK
+    C2 --> Camera
+
+    Camera --> YOLO
+    YOLO -.->|Detections| A3
+    YOLO -.->|Detections| B3
+    YOLO -.->|Detections| C3
+
+    MAVSDK -->|MAVLink UDP| PX4
+    PX4 <-->|gz_bridge| Gazebo
+    Gazebo -->|gz topics| Bridge
+    Bridge -->|ROS2 topics| Relay
+    Relay -.->|Write files| Camera
+
+    classDef agentClass fill:#4CAF50,stroke:#2E7D32,stroke-width:3px,color:#fff
+    classDef notAgentClass fill:#9E9E9E,stroke:#616161,stroke-width:2px,color:#fff
+    classDef simClass fill:#2196F3,stroke:#1565C0,stroke-width:2px,color:#fff
+
+    class P1,P2,P3,P4,P5,P6,P7,A1,A2,A3,A4,B1,B2,B3,B4,C1,C2,C3,C4 agentClass
+    class GW notAgentClass
+    class PX4,Gazebo,Bridge,Relay simClass

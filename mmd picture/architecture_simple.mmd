@@ -1,0 +1,47 @@
+---
+config:
+  theme: base
+  themeVariables:
+    fontSize: 16px
+    fontFamily: ''
+  flowchart:
+    htmlLabels: true
+    curve: basis
+    nodeSpacing: 100
+    rankSpacing: 80
+    padding: 20
+---
+flowchart LR
+ subgraph Row1["API Layer"]
+    direction TB
+        User["👤 User Request<br/>POST /v1/search"]
+        Gateway["🌐 Gateway<br/>:8080"]
+        Planner["🧠 Planner Agent<br/>:8083<br/>8 LangGraph Nodes"]
+        User -.-> Gateway -.-> Planner
+  end
+ subgraph Row2["Execution & Simulation Layer"]
+    direction TB
+        Drone["🚁 Drone Agent ×3<br/>4 LangGraph Nodes<br/><br/>Alpha :9001<br/>Bravo :9002<br/>Charlie :9003"]
+        Execution["⚙️ Execution Layer<br/>MAVSDK + Camera<br/>+ YOLO"]
+        Simulation["🎮 Simulation Layer<br/>PX4 SITL + Gazebo<br/>+ ROS2"]
+        Drone -.-> Execution -.-> Simulation
+  end
+    User -->|"1. POST"| Gateway
+    Gateway -->|"2. Forward"| Planner
+    Planner -.->|"3. A2A<br/>Dispatch"| Drone
+    Drone -->|"4. Control"| Execution
+    Execution -->|"5. MAVLink<br/>Commands"| Simulation
+    Simulation -.->|"6. Camera<br/>Frames"| Execution
+    Execution -.->|"7. Detections"| Drone
+    Drone -.->|"8. Response"| Planner
+    Planner -->|"9. JSON"| Gateway
+    Gateway -->|"10. Result"| User
+
+     Gateway:::notAgentClass
+     Planner:::agentClass
+     Drone:::agentClass
+     Execution:::simClass
+     Simulation:::simClass
+    classDef agentClass fill:#4CAF50,stroke:#2E7D32,stroke-width:3px,color:#fff
+    classDef notAgentClass fill:#9E9E9E,stroke:#616161,stroke-width:2px,color:#fff
+    classDef simClass fill:#2196F3,stroke:#1565C0,stroke-width:2px,color:#fff

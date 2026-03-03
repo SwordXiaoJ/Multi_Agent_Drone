@@ -14,6 +14,7 @@ import os
 import time
 import random
 import logging
+from datetime import datetime
 from typing import List, Optional, Set
 
 import cv2
@@ -43,6 +44,25 @@ MOCK_ZONE_TARGETS = {
 # When a drone flies within DETECTION_RADIUS_M of a target, it "detects" it.
 # This allows real PX4 flight + simulated detection without camera/ROS2.
 DETECTION_RADIUS_M = 30.0
+
+# Frame cropping: remove bottom portion to eliminate drone landing-gear false positives.
+# Drone legs appear at y > 75% of the frame (bbox like [0, 314, 53, 480] on 640x480).
+FRAME_CROP_BOTTOM_PCT = 0.20  # Remove bottom 20%
+
+# GPS deduplication: detections within this distance are treated as the same object.
+# 30 m covers most of a 40 m-radius zone so the same target seen from different
+# waypoints will merge even though the drone's GPS position varies.
+DEDUP_RADIUS_M = 30.0
+
+# Label normalisation for dedup: VisDrone YOLO uses "pedestrian"/"people",
+# while proximity fallback uses "person".  Map them to a common group so
+# they can be merged.
+LABEL_GROUP = {
+    "pedestrian": "person",
+    "people": "person",
+    "van": "truck",       # close enough for dedup purposes
+}
+
 SIMULATED_GROUND_TARGETS = [
     {"label": "car",    "lat": 47.39846, "lon": 8.54573, "zone": "A"},  # SUV
     {"label": "person", "lat": 47.39869, "lon": 8.54540, "zone": "A"},
@@ -82,6 +102,7 @@ class MissionExecutor:
         camera_topic: str,
         yolo_model: str = "yolov8n.pt",
         yolo_confidence: float = 0.5,
+        grpc_port: int = 50051,
     ):
         self.drone_id = drone_id
         self.system_address = system_address
@@ -90,17 +111,18 @@ class MissionExecutor:
         self.yolo_confidence = yolo_confidence
         self._detected_target_ids: set = set()  # Track already-detected targets
         self._frame_counter = 0
-        self._save_dir = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-            "captured_frames",
-        )
+        # Each run gets a unique subdirectory: captured_frames/<timestamp>_<drone>/
+        project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        run_ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        drone_short = drone_id.split("-")[1] if "-" in drone_id else drone_id
+        self._save_dir = os.path.join(project_root, "captured_frames", f"{run_ts}_{drone_short}")
 
         if not MOCK_MODE:
             from agents.common.px4_controller import PX4Controller
             from agents.common.camera_feed import CameraFeed
             from agents.common.detector import YOLODetector
 
-            self.controller = PX4Controller(drone_id)
+            self.controller = PX4Controller(drone_id, grpc_port=grpc_port)
             self.camera = CameraFeed(drone_id, camera_topic)
             self.detector = YOLODetector(yolo_model, yolo_confidence)
 
@@ -271,6 +293,13 @@ class MissionExecutor:
         finally:
             self.camera.stop()
 
+        # Cluster + multi-frame confirmation: only keep detections seen in >=3 frames
+        raw_count = len(detections)
+        detections = self._deduplicate_detections(detections)
+        logger.info(
+            f"[{self.drone_id}] Detection filter: {raw_count} raw -> {len(detections)} confirmed"
+        )
+
         mission_time_ms = int((time.time() - start_time) * 1000)
         area_covered = (waypoints_completed / max(len(mission.waypoints), 1)) * 100
 
@@ -291,6 +320,56 @@ class MissionExecutor:
             drone_battery_pct=battery,
         )
 
+    @staticmethod
+    def _deduplicate_detections(
+        detections: List[Detection], min_hits: int = 3
+    ) -> List[Detection]:
+        """Cluster detections by label-group + GPS proximity and apply multi-frame confirmation.
+
+        A detection is only confirmed if it was seen in >= *min_hits* separate
+        frames / waypoints.  One-off false positives (ground textures, shadows)
+        are filtered out because they rarely repeat across multiple viewpoints.
+
+        Returns the highest-confidence detection from each confirmed cluster.
+        """
+        if not detections:
+            return []
+
+        def _group(label: str) -> str:
+            return LABEL_GROUP.get(label, label)
+
+        # Sort by confidence descending so the best detection anchors each cluster
+        sorted_dets = sorted(detections, key=lambda d: d.confidence, reverse=True)
+        # Each cluster: [best_detection, hit_count]
+        clusters: List[List] = []
+
+        for det in sorted_dets:
+            det_group = _group(det.label)
+            merged = False
+            for cluster in clusters:
+                existing = cluster[0]
+                if _group(existing.label) != det_group:
+                    continue
+                dist = _haversine_distance(
+                    det.gps_lat, det.gps_lon, existing.gps_lat, existing.gps_lon
+                )
+                if dist <= DEDUP_RADIUS_M:
+                    cluster[1] += 1  # existing already has highest conf
+                    merged = True
+                    break
+            if not merged:
+                clusters.append([det, 1])
+
+        # Only keep clusters with enough independent observations
+        confirmed = [det for det, hits in clusters if hits >= min_hits]
+
+        logger.info(
+            f"Dedup clusters: {[(c[0].label, c[1]) for c in clusters]} "
+            f"(min_hits={min_hits}, confirmed={len(confirmed)})"
+        )
+
+        return confirmed
+
     async def _detect_at_position(
         self,
         target_type: str = "any",
@@ -310,16 +389,22 @@ class MissionExecutor:
         detections = []
 
         # --- Primary: Camera + YOLO detection ---
-        frame = self.camera.get_latest_frame() if self.camera.has_frame else None
+        # Only use YOLO when the camera feed is live (relay is actively updating).
+        # A stale relay file means image_relay.py stopped; skip to proximity fallback.
+        frame = self.camera.get_latest_frame() if self.camera.frame_is_fresh else None
         if frame is not None:
-            # Save frame for inspection
+            # Save original frame for inspection
             self._frame_counter += 1
             os.makedirs(self._save_dir, exist_ok=True)
-            drone_short = self.drone_id.split("-")[1] if "-" in self.drone_id else self.drone_id
-            save_path = os.path.join(self._save_dir, f"{drone_short}_{self._frame_counter:04d}.jpg")
+            save_path = os.path.join(self._save_dir, f"frame_{self._frame_counter:04d}.jpg")
             cv2.imwrite(save_path, frame)
 
-            yolo_results = self.detector.detect(frame, target_classes)
+            # Crop bottom portion to remove drone landing-gear legs
+            h = frame.shape[0]
+            crop_h = int(h * (1.0 - FRAME_CROP_BOTTOM_PCT))
+            cropped_frame = frame[:crop_h, :]
+
+            yolo_results = self.detector.detect(cropped_frame, target_classes)
             for label, confidence, bbox in yolo_results:
                 detections.append(Detection(
                     label=label,
@@ -334,46 +419,9 @@ class MissionExecutor:
                     f"[{self.drone_id}] YOLO DETECTION: {label} "
                     f"(conf={confidence:.3f}) at ({lat:.6f}, {lon:.6f})"
                 )
-            if yolo_results:
-                return detections
+            # Return YOLO detections (no proximity fallback)
+            return detections
 
-        # --- Fallback: Proximity-based detection ---
-        for i, target in enumerate(SIMULATED_GROUND_TARGETS):
-            if i in self._detected_target_ids:
-                continue
-
-            if target_type != "any":
-                related = {
-                    "tank": ["tank"],
-                    "vehicle": ["vehicle", "car", "truck"],
-                    "person": ["person", "personnel"],
-                }
-                target_matches = related.get(target_type, [target_type])
-                if target["label"] not in target_matches:
-                    continue
-
-            dist = _haversine_distance(lat, lon, target["lat"], target["lon"])
-            if dist <= DETECTION_RADIUS_M:
-                base_confidence = 0.92 - (dist / DETECTION_RADIUS_M) * 0.15
-                confidence = round(base_confidence + random.uniform(-0.03, 0.03), 3)
-                confidence = max(0.5, min(0.99, confidence))
-
-                self._detected_target_ids.add(i)
-
-                detections.append(Detection(
-                    label=target["label"],
-                    confidence=confidence,
-                    gps_lat=round(target["lat"] + random.uniform(-0.00001, 0.00001), 6),
-                    gps_lon=round(target["lon"] + random.uniform(-0.00001, 0.00001), 6),
-                    altitude=alt,
-                    bbox=[100.0, 80.0, 360.0, 280.0],
-                    snapshot_base64=None,
-                ))
-
-                logger.info(
-                    f"[{self.drone_id}] PROXIMITY DETECTION: {target['label']} "
-                    f"(conf={confidence:.3f}, dist={dist:.1f}m) "
-                    f"at ({target['lat']:.6f}, {target['lon']:.6f})"
-                )
-
+        # --- Proximity fallback disabled ---
+        # Only YOLO camera-based detection is used now.
         return detections

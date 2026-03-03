@@ -56,8 +56,16 @@ class ImageRelay(Node):
             if w != TARGET_WIDTH or h != TARGET_HEIGHT:
                 frame = cv2.resize(frame, (TARGET_WIDTH, TARGET_HEIGHT))
 
-            # Write directly to output file
-            cv2.imwrite(output_path, frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
+            # Atomic write: encode in memory, write bytes to temp file,
+            # then rename.  Using imencode avoids the ".tmp" extension
+            # issue (cv2.imwrite requires a recognised image extension).
+            success, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
+            if not success:
+                return
+            tmp_path = output_path + ".tmp"
+            with open(tmp_path, "wb") as f:
+                f.write(buf.tobytes())
+            os.rename(tmp_path, output_path)
 
             self._frame_count[output_path] += 1
             if self._frame_count[output_path] % 100 == 1:

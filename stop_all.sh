@@ -1,11 +1,11 @@
 #!/bin/bash
-# 停止所有 Multi-Drone 相关进程
-# 用法：./stop_all.sh          (只停服务)
-#       ./stop_all.sh --all    (连 PX4 + Gazebo 一起停)
+# Stop all Multi-Drone related processes
+# Usage: ./stop_all.sh          (stop services only)
+#        ./stop_all.sh --all    (also stop PX4 + Gazebo)
 
 echo "Stopping all Multi-Drone services..."
 
-# 从 PID 文件停止
+# Stop from PID file
 if [ -f /tmp/drone_services.pids ]; then
     PIDS=$(cat /tmp/drone_services.pids)
     kill $PIDS 2>/dev/null
@@ -13,17 +13,25 @@ if [ -f /tmp/drone_services.pids ]; then
     echo "  Stopped services from PID file"
 fi
 
-# 兜底：按进程名杀
+# Fallback: kill by process name
 pkill -f "image_relay.py" 2>/dev/null && echo "  Stopped image_relay" || true
 pkill -f "python3 -m agents.drone" 2>/dev/null && echo "  Stopped drone agents" || true
 pkill -f "python3 -m services.planner" 2>/dev/null && echo "  Stopped planner" || true
 pkill -f "python3 -m services.gateway" 2>/dev/null && echo "  Stopped gateway" || true
 pkill -f "ros_gz_bridge" 2>/dev/null && echo "  Stopped ros_gz_bridge" || true
 
-# PX4 + Gazebo（可选，加 --all 参数才杀）
+# PX4 + Gazebo (optional, only with --all flag)
 if [ "$1" = "--all" ]; then
     pkill -x px4 2>/dev/null && echo "  Stopped PX4" || true
-    pkill -f "gz sim" 2>/dev/null && echo "  Stopped Gazebo" || true
+    pkill -f "gz sim" 2>/dev/null && echo "  Stopped Gazebo (SIGTERM)" || true
+    pkill -f "mavsdk_server" 2>/dev/null && echo "  Stopped MAVSDK servers" || true
+
+    # gz sim often ignores SIGTERM, force kill after 3 seconds
+    sleep 3
+    if pgrep -f "gz sim" > /dev/null 2>&1; then
+        pkill -9 -f "gz sim" 2>/dev/null && echo "  Force killed remaining Gazebo processes" || true
+    fi
+
     echo "All processes stopped (including PX4 + Gazebo)."
 else
     echo "Services stopped. PX4/Gazebo still running."

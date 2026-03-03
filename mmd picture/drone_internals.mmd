@@ -1,0 +1,41 @@
+%% Drone Agent Internals - How Agent Uses MAVSDK + Camera + YOLO
+%% Use https://mermaid.live/ to generate PNG/SVG
+
+graph TB
+    subgraph DroneAgent [🚁 Drone Agent - LangGraph Workflow]
+        A2A[A2A Handler<br/>Receive task from Planner]
+
+        N1[Node 1: plan_mission<br/>🤖 LLM generates waypoints]
+        N2[Node 2: execute_mission<br/>⚙️ Parallel execution]
+        N3[Node 3: analyze_results<br/>🤖 LLM summarizes detections]
+        N4[Node 4: finalize<br/>📤 Return to Planner]
+
+        A2A --> N1 --> N2 --> N3 --> N4
+    end
+
+    subgraph Execution [⚙️ Execution Layer - Node 2 Uses These]
+        MAVSDK[MAVSDK<br/>Flight Control API<br/>arm/takeoff/goto/land]
+        Camera[CameraFeed<br/>Camera frame provider<br/>Read /tmp/*.jpg every 50ms]
+        YOLO[Detector<br/>Object detection with YOLOv8n<br/>Detects person/car/suv with conf ≥ 0.5]
+    end
+
+    PX4[PX4 SITL<br/>MAVLink UDP<br/>:14540-14542]
+    ImageFiles[/tmp/*.jpg<br/>Written by ROS2 Bridge]
+    Detections[(Detection Results<br/>class, bbox, confidence, GPS)]
+
+    N2 -->|1. Call flight control| MAVSDK
+    N2 -->|2. Get latest frame| Camera
+    N2 -->|3. Detect objects| YOLO
+
+    MAVSDK -->|MAVLink commands| PX4
+    Camera -->|Read files| ImageFiles
+    YOLO -->|Store results| Detections
+    Detections -->|Query results| N3
+
+    style N1 fill:#4CAF50,stroke:#2E7D32,stroke-width:2px,color:#fff
+    style N2 fill:#4CAF50,stroke:#2E7D32,stroke-width:2px,color:#fff
+    style N3 fill:#4CAF50,stroke:#2E7D32,stroke-width:2px,color:#fff
+    style N4 fill:#4CAF50,stroke:#2E7D32,stroke-width:2px,color:#fff
+    style MAVSDK fill:#2196F3,stroke:#1565C0,stroke-width:2px,color:#fff
+    style Camera fill:#2196F3,stroke:#1565C0,stroke-width:2px,color:#fff
+    style YOLO fill:#2196F3,stroke:#1565C0,stroke-width:2px,color:#fff

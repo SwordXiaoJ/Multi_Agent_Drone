@@ -1,13 +1,13 @@
 #!/bin/bash
-# 阶段 2：启动 3 架 PX4 SITL 实例
-# 关键：必须从 rootfs 目录运行，PX4 init 脚本才能找到 gz_env.sh
+# Launch 3 PX4 SITL instances
+# Critical: must run from rootfs directory so PX4 init scripts can find gz_env.sh
 
 set -e
 
-# 确保 DISPLAY 设置正确（Gazebo GUI 需要 X11）
+# Ensure DISPLAY is set correctly (Gazebo GUI needs X11)
 export DISPLAY="${DISPLAY:-:1}"
 
-# 强制 Gazebo 使用 GLX 而非 EGL（解决 NVIDIA 下 EGL dri2 黑屏问题）
+# Force Gazebo to use GLX instead of EGL (fixes NVIDIA EGL dri2 black screen issue)
 export __GLX_VENDOR_LIBRARY_NAME=nvidia
 export MESA_LOADER_DRIVER_OVERRIDE=nvidia
 export GZ_RENDERING_ENGINE=ogre2
@@ -21,7 +21,7 @@ if [ ! -f "$PX4_BIN" ]; then
     exit 1
 fi
 
-# 清理残留进程
+# Clean up remaining processes
 pkill -x px4 2>/dev/null || true
 pkill -f "gz sim" 2>/dev/null || true
 sleep 2
@@ -30,11 +30,11 @@ echo "============================================"
 echo "Launching 3 PX4 SITL instances (x500_depth)"
 echo "============================================"
 
-# 关键：从 rootfs 目录运行，这样 init 脚本能找到 gz_env.sh
+# Critical: run from rootfs directory so init scripts can find gz_env.sh
 cd "$ROOTFS"
 
-# Instance 0 (Alpha) — 启动 Gazebo + GUI + 第一架无人机
-# PX4_GZ_WORLD=multi_drone_search 使用自定义世界（含 Sensors 渲染插件 + 目标模型）
+# Instance 0 (Alpha) — Launch Gazebo + GUI + first drone
+# PX4_GZ_WORLD=multi_drone_search uses custom world (with Sensors render plugin + target models)
 echo "[1/3] Starting Alpha (instance 0, port 14540)..."
 PX4_SYS_AUTOSTART=4002 \
 PX4_SIM_MODEL=gz_x500_depth \
@@ -46,7 +46,7 @@ PID0=$!
 echo "Waiting 20s for Gazebo to fully start..."
 sleep 20
 
-# Instance 1 (Bravo) — 不开新 GUI
+# Instance 1 (Bravo) — No new GUI
 echo "[2/3] Starting Bravo (instance 1, port 14541)..."
 PX4_SYS_AUTOSTART=4002 \
 PX4_SIM_MODEL=gz_x500_depth \
@@ -58,7 +58,7 @@ PID1=$!
 echo "Waiting 10s..."
 sleep 10
 
-# Instance 2 (Charlie) — 不开新 GUI
+# Instance 2 (Charlie) — No new GUI
 echo "[3/3] Starting Charlie (instance 2, port 14542)..."
 PX4_SYS_AUTOSTART=4002 \
 PX4_SIM_MODEL=gz_x500_depth \
