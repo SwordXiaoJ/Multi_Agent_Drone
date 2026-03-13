@@ -59,8 +59,8 @@ class DroneSearchAgent:
             drone_id=agent_id,
             system_address=px4_config["system_address"],
             camera_topic=px4_config["camera_topic"],
-            yolo_model=os.getenv("YOLO_MODEL", "yolov8n.pt"),
-            yolo_confidence=float(os.getenv("YOLO_CONFIDENCE_THRESHOLD", "0.5")),
+            yolo_model=os.getenv("YOLO_MODEL", "yolov8l-visdrone.pt"),
+            yolo_confidence=float(os.getenv("YOLO_CONFIDENCE_THRESHOLD", "0.08")),
             grpc_port=px4_config.get("grpc_port", 50051),
         )
 

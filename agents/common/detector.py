@@ -33,7 +33,7 @@ class YOLODetector:
         detections = detector.detect(frame, target_classes={"car", "truck"})
     """
 
-    def __init__(self, model_path: str = "yolov8n.pt", confidence: float = 0.5):
+    def __init__(self, model_path: str = "yolov8l-visdrone.pt", confidence: float = 0.08):
         self.model_path = model_path
         self.confidence = confidence
         self._model = None

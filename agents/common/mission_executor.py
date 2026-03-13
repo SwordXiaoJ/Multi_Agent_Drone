@@ -18,12 +18,16 @@ from datetime import datetime
 from typing import List, Optional, Set
 
 import cv2
+import aiohttp
 
 from shared.schemas.detection import Detection
 from shared.schemas.result import SearchResult
 from shared.schemas.mission import MissionPlan
 
 logger = logging.getLogger(__name__)
+
+# Gateway API for dashboard updates
+GATEWAY_URL = os.getenv("GATEWAY_URL", "http://localhost:8080")
 
 MOCK_MODE = os.getenv("MOCK_MODE", "true").lower() in ("true", "1", "yes")
 
@@ -46,8 +50,8 @@ MOCK_ZONE_TARGETS = {
 DETECTION_RADIUS_M = 30.0
 
 # Frame cropping: remove bottom portion to eliminate drone landing-gear false positives.
-# Drone legs appear at y > 75% of the frame (bbox like [0, 314, 53, 480] on 640x480).
-FRAME_CROP_BOTTOM_PCT = 0.20  # Remove bottom 20%
+# Camera now tilted to 70deg (forward 20deg) so landing gear is completely out of view.
+FRAME_CROP_BOTTOM_PCT = 0.0  # No cropping needed with 70deg camera angle
 
 # GPS deduplication: detections within this distance are treated as the same object.
 # 30 m covers most of a 40 m-radius zone so the same target seen from different
@@ -100,8 +104,8 @@ class MissionExecutor:
         drone_id: str,
         system_address: str,
         camera_topic: str,
-        yolo_model: str = "yolov8n.pt",
-        yolo_confidence: float = 0.5,
+        yolo_model: str = "yolov8l-visdrone.pt",
+        yolo_confidence: float = 0.08,
         grpc_port: int = 50051,
     ):
         self.drone_id = drone_id
@@ -125,6 +129,52 @@ class MissionExecutor:
             self.controller = PX4Controller(drone_id, grpc_port=grpc_port)
             self.camera = CameraFeed(drone_id, camera_topic)
             self.detector = YOLODetector(yolo_model, yolo_confidence)
+
+    async def _push_status_to_dashboard(self, status: str, latitude: float = None,
+                                        longitude: float = None, altitude: float = None,
+                                        battery: float = None):
+        """Push real-time status to dashboard API (non-blocking)."""
+        try:
+            data = {"drone_id": self.drone_id, "status": status}
+            if latitude is not None:
+                data["latitude"] = latitude
+            if longitude is not None:
+                data["longitude"] = longitude
+            if altitude is not None:
+                data["altitude"] = altitude
+            if battery is not None:
+                data["battery"] = battery
+
+            async with aiohttp.ClientSession() as session:
+                await session.post(
+                    f"{GATEWAY_URL}/api/drones/update",
+                    json=data,
+                    timeout=aiohttp.ClientTimeout(total=2),
+                )
+        except Exception as e:
+            # Don't fail the mission if dashboard update fails
+            logger.debug(f"[{self.drone_id}] Dashboard update failed: {e}")
+
+    async def _push_detection_to_dashboard(self, detection: Detection):
+        """Push detection to dashboard API (non-blocking)."""
+        try:
+            data = {
+                "drone_id": self.drone_id,
+                "object_type": detection.label,
+                "confidence": detection.confidence,
+                "latitude": detection.gps_lat,
+                "longitude": detection.gps_lon,
+                "zone": self.drone_id.split("-")[1].upper() if "drone" in self.drone_id else "A",
+            }
+
+            async with aiohttp.ClientSession() as session:
+                await session.post(
+                    f"{GATEWAY_URL}/api/detections/report",
+                    json=data,
+                    timeout=aiohttp.ClientTimeout(total=2),
+                )
+        except Exception as e:
+            logger.debug(f"[{self.drone_id}] Detection report failed: {e}")
 
     async def execute(
         self,
@@ -257,15 +307,34 @@ class MissionExecutor:
 
             await self.controller.connect(self.system_address)
             await asyncio.sleep(1.0)
+
+            # Push status: taking off
+            await self._push_status_to_dashboard("takeoff")
+
             await self.controller.arm_and_takeoff(mission.altitude_m)
+
+            # Push status: flying
+            await self._push_status_to_dashboard("flying", altitude=mission.altitude_m)
 
             for i, (lat, lon, alt) in enumerate(mission.waypoints):
                 logger.info(f"[{self.drone_id}] Waypoint {i+1}/{len(mission.waypoints)}")
 
                 # Detect continuously during flight to the waypoint
                 async def _inflight_detect(cur_lat, cur_lon, cur_alt):
+                    # Push real-time position
+                    battery = None
+                    try:
+                        battery = await self.controller.get_battery()
+                    except:
+                        pass
+                    await self._push_status_to_dashboard(
+                        "searching", cur_lat, cur_lon, cur_alt, battery
+                    )
                     new_dets = await self._detect_at_position(target_type, target_classes)
                     detections.extend(new_dets)
+                    # Push detections to dashboard
+                    for det in new_dets:
+                        await self._push_detection_to_dashboard(det)
 
                 await self.controller.goto_position(
                     lat, lon, alt, mission.speed_m_s,
@@ -278,11 +347,21 @@ class MissionExecutor:
                 new_detections = await self._detect_at_position(target_type, target_classes)
                 detections.extend(new_detections)
 
+                # Push detections immediately
+                for det in new_detections:
+                    await self._push_detection_to_dashboard(det)
+
                 if stop_on_first and detections:
                     logger.info(f"[{self.drone_id}] Target found! Stopping search.")
                     break
 
+            # Push status: landing
+            await self._push_status_to_dashboard("landing")
+
             await self.controller.land()
+
+            # Push status: idle (landed)
+            await self._push_status_to_dashboard("idle", altitude=0.0)
 
         except Exception as e:
             logger.error(f"[{self.drone_id}] Mission error: {e}")
@@ -293,9 +372,9 @@ class MissionExecutor:
         finally:
             self.camera.stop()
 
-        # Cluster + multi-frame confirmation: only keep detections seen in >=3 frames
+        # Cluster + multi-frame confirmation: min_hits=1 means all detections are kept
         raw_count = len(detections)
-        detections = self._deduplicate_detections(detections)
+        detections = self._deduplicate_detections(detections, min_hits=1)
         logger.info(
             f"[{self.drone_id}] Detection filter: {raw_count} raw -> {len(detections)} confirmed"
         )

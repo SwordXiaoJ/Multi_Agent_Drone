@@ -36,6 +36,9 @@ dependencies = [
     "numpy>=1.24.0",
     "Pillow>=10.0.0",
 
+    # ZeroMQ for image relay
+    "pyzmq>=25.0.0",
+
     # HTTP client
     "aiohttp>=3.9.0",
 ]

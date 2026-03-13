@@ -39,7 +39,7 @@ from config.drone_config import ZONES, get_drone_for_zone
 
 logger = logging.getLogger(__name__)
 
-MAX_REPLANS = 3
+MAX_REPLANS = 0  # Disable auto-replan: execute mission once and report results
 
 
 # ========== LLM Structured Outputs ==========

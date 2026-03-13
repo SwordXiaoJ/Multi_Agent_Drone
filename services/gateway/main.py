@@ -17,7 +17,10 @@ app = FastAPI(
 )
 
 from services.gateway.api.search import router as search_router
+from services.gateway.api.status import router as status_router
+
 app.include_router(search_router)
+app.include_router(status_router)
 
 
 @app.get("/health")
